@@ -1,0 +1,5 @@
+export * as CoursesAPI from './courses'
+export * as EnrollmentAPI from './enrollment'
+export * as GradesAPI from './grades'
+export * as ScheduleAPI from './schedule'
+export * as FinancialAPI from './financial'

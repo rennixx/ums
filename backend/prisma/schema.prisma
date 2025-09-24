@@ -1,0 +1,3597 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core User Management
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  isActive  Boolean  @default(true)
+  isVerified Boolean @default(false)
+  emailVerifiedAt DateTime?
+  lastLoginAt DateTime?
+  loginAttempts Int @default(0)
+  lockedUntil DateTime?
+  passwordChangedAt DateTime?
+  mfaEnabled Boolean @default(false)
+  mfaSecret String?
+  backupCodes String[] // Encrypted backup codes
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  profile       Profile?
+  student       Student?
+  faculty       Faculty?
+  administrator Administrator?
+  userRoles     UserRole[]
+  sessions      Session[]
+  auditLogs     AuditLog[]
+  passwordResets PasswordReset[]
+  emailVerifications EmailVerification[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  firstName   String
+  lastName    String
+  middleName  String?
+  dateOfBirth DateTime?
+  gender      Gender?
+  phone       String?
+  address     String?
+  city        String?
+  state       String?
+  zipCode     String?
+  country     String    @default("USA")
+  avatar      String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  permissions Permission[] // Array of permission objects
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id     String @id @default(cuid())
+  userId String
+  roleId String
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model Session {
+  id           String    @id @default(cuid())
+  userId       String
+  refreshToken String    @unique
+  accessToken  String?
+  ipAddress    String?
+  userAgent    String?
+  isActive     Boolean   @default(true)
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// New models for enhanced security
+model Permission {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "users:read", "courses:write"
+  resource    String   // e.g., "users", "courses", "grades"
+  action      String   // e.g., "create", "read", "update", "delete"
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  roles Role[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  userId      String?
+  action      String    // e.g., "LOGIN", "LOGOUT", "PASSWORD_CHANGE"
+  resource    String?   // What was affected
+  resourceId  String?   // ID of affected resource
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?     // Additional context
+  success     Boolean   @default(true)
+  errorMessage String?
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model EmailVerification {
+  id        String    @id @default(cuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  verifiedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_verifications")
+}
+
+// Academic Structure
+model Department {
+  id          String   @id @default(cuid())
+  code        String   @unique // e.g., "CS", "MATH", "ENG"
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  // Relations
+  courses   Course[]
+  faculty   Faculty[]
+  students  Student[]
+  programs  Program[]
+
+  @@map("departments")
+}
+
+model Program {
+  id             String        @id @default(cuid())
+  departmentId   String
+  code           String        @unique // e.g., "BS-CS", "MS-CS"
+  name           String
+  description    String?
+  degreeType     DegreeType
+  creditHours    Int
+  duration       Int           @default(4) // Duration in years
+  maxYears       Int           @default(8) // Maximum years to complete
+  requirements   Json?         // Degree requirements and policies
+  learningOutcomes Json?       // Program learning outcomes
+  isActive       Boolean       @default(true)
+  isAccredited   Boolean       @default(false)
+  accreditationBody String?    // Accrediting organization
+  accreditationDate DateTime?  // Last accreditation date
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  // Relations
+  department     Department      @relation(fields: [departmentId], references: [id])
+  students       Student[]
+  programCourses ProgramCourse[]
+
+  @@map("programs")
+}
+
+model Course {
+  id              String         @id @default(cuid())
+  departmentId    String
+  code            String         @unique // e.g., "CS101", "MATH201"
+  name            String
+  description     String?
+  creditHours     Int
+  contactHours    Int?           // Total contact hours per week
+  minCapacity     Int            @default(5)    // Minimum enrollment to run
+  maxCapacity     Int            @default(30)   // Maximum enrollment capacity
+  level           CourseLevel    @default(UNDERGRADUATE)
+  status          CourseStatus   @default(DRAFT)
+  approvalStatus  ApprovalStatus @default(PENDING)
+  version         Int            @default(1)    // For version control
+  effectiveDate   DateTime?      // When course becomes active
+  expirationDate  DateTime?      // When course expires
+  syllabus        String?        // Syllabus content or URL
+  learningOutcomes Json?         // Array of learning outcomes
+  assessmentMethods Json?        // Assessment methods and weights
+  textbooks       Json?          // Required and recommended textbooks
+  prerequisites   Json?          // Human-readable prerequisite description
+  corequisites    Json?          // Human-readable corequisite description
+  fees            Json?          // Additional course fees
+  isActive        Boolean        @default(true)
+  isArchived      Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+  createdBy       String?        // User who created the course
+  approvedBy      String?        // User who approved the course
+  approvedAt      DateTime?      // When course was approved
+
+  // Relations
+  department          Department            @relation(fields: [departmentId], references: [id])
+  sections            Section[]
+  coursePrerequisites CoursePrerequisite[]  @relation("Course")
+  prerequisiteFor     CoursePrerequisite[]  @relation("Prerequisite")
+  courseCorequisites  CourseCorequisite[]   @relation("Course")
+  corequisiteFor      CourseCorequisite[]   @relation("Corequisite")
+  programCourses      ProgramCourse[]
+  courseSchedules     CourseSchedule[]
+  workloadAssignments FacultyWorkload[]
+  approvalHistory     CourseApprovalHistory[]
+  scheduleBlocks      ScheduleBlock[]
+
+  // Grading & Assessment Relations
+  gradeScales         GradeScale[]
+
+  @@map("courses")
+}
+
+model CoursePrerequisite {
+  id             String          @id @default(cuid())
+  courseId       String
+  prerequisiteId String
+  type           PrerequisiteType @default(REQUIRED) // REQUIRED, RECOMMENDED, OPTIONAL
+  minimumGrade   String?         // Minimum grade required (e.g., "C", "B")
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  // Relations
+  course       Course @relation("Course", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisite Course @relation("Prerequisite", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, prerequisiteId])
+  @@map("course_prerequisites")
+}
+
+model CourseCorequisite {
+  id             String @id @default(cuid())
+  courseId       String
+  corequisiteId  String
+  type           CorequisiteType @default(CONCURRENT) // CONCURRENT, BEFORE, AFTER
+  isActive       Boolean @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  course       Course @relation("Course", fields: [courseId], references: [id], onDelete: Cascade)
+  corequisite  Course @relation("Corequisite", fields: [corequisiteId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, corequisiteId])
+  @@map("course_corequisites")
+}
+
+model ProgramCourse {
+  id            String      @id @default(cuid())
+  programId     String
+  courseId      String
+  type          CourseType  @default(REQUIRED) // REQUIRED, ELECTIVE, CORE
+  yearLevel     Int?        // Recommended year (1, 2, 3, 4)
+  semesterType  SemesterType? // Recommended semester (FALL, SPRING, SUMMER)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, courseId])
+  @@map("program_courses")
+}
+
+model CourseSchedule {
+  id           String        @id @default(cuid())
+  courseId     String
+  semesterId   String
+  dayOfWeek    DayOfWeek
+  startTime    String        // Format: "HH:MM"
+  endTime      String        // Format: "HH:MM"
+  room         String?
+  building     String?
+  scheduleType ScheduleType  @default(LECTURE) // LECTURE, LAB, SEMINAR, ONLINE
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  // Relations
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+
+  @@map("course_schedules")
+}
+
+model FacultyWorkload {
+  id            String         @id @default(cuid())
+  facultyId     String
+  courseId      String
+  semesterId    String
+  role          FacultyRole    @default(INSTRUCTOR) // INSTRUCTOR, ASSISTANT, COORDINATOR
+  workloadHours Decimal        // Teaching load hours
+  isActive      Boolean        @default(true)
+  assignedAt    DateTime       @default(now())
+  assignedBy    String?        // User who made the assignment
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  // Relations
+  faculty  Faculty  @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  semester Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+
+  @@unique([facultyId, courseId, semesterId])
+  @@map("faculty_workload")
+}
+
+model CourseApprovalHistory {
+  id          String         @id @default(cuid())
+  courseId    String
+  version     Int
+  status      ApprovalStatus
+  approvedBy  String?        // User ID of approver
+  comments    String?
+  createdAt   DateTime       @default(now())
+
+  // Relations
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@map("course_approval_history")
+}
+
+model Semester {
+  id              String       @id @default(cuid())
+  name            String       // e.g., "Fall 2024"
+  type            SemesterType
+  year            Int
+  startDate       DateTime
+  endDate         DateTime
+  registrationStart DateTime?  // Registration start date
+  registrationEnd DateTime?    // Registration end date
+  dropDeadline    DateTime?    // Last day to drop without penalty
+  withdrawDeadline DateTime?   // Last day to withdraw
+  isActive        Boolean      @default(true)
+  isCurrent       Boolean      @default(false)
+  isRegistrationOpen Boolean   @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  sections        Section[]
+  academicRecords AcademicRecord[]
+  courseSchedules CourseSchedule[]
+  workloadAssignments FacultyWorkload[]
+  enrollmentCarts EnrollmentCart[]
+  enrollmentDeadlines EnrollmentDeadline[]
+  statistics      EnrollmentStatistics[]
+  scheduleBlocks  ScheduleBlock[]
+  facultyAvailability FacultyAvailability[]
+  roomAvailability    RoomAvailability[]
+  conflicts       SchedulingConflict[]
+  roomBookings    RoomBooking[]
+
+  @@unique([type, year])
+  @@map("semesters")
+}
+
+model Section {
+  id           String   @id @default(cuid())
+  courseId     String
+  semesterId   String
+  facultyId    String
+  sectionCode  String   // e.g., "A", "B", "01"
+  capacity     Int
+  schedule     Json     // Class schedule information
+  room         String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  // Relations
+  course      Course       @relation(fields: [courseId], references: [id])
+  semester    Semester     @relation(fields: [semesterId], references: [id])
+  faculty     Faculty      @relation(fields: [facultyId], references: [id])
+  enrollments Enrollment[]
+  assignments Assignment[]
+  attendances Attendance[]
+  cartItems   EnrollmentCartItem[]
+  waitlists   Waitlist[]
+  enrollmentHistory EnrollmentHistory[]
+  enrollmentValidations EnrollmentValidation[]
+  conflictsAsSection1 ScheduleConflict[] @relation("ConflictSection1")
+  conflictsAsSection2 ScheduleConflict[] @relation("ConflictSection2")
+  statistics  EnrollmentStatistics[]
+  scheduleBlocks ScheduleBlock[]
+  
+  // Attendance Management Relations
+  attendanceSessions AttendanceSession[]
+  attendanceAnalytics AttendanceAnalytics[]
+  attendanceNotifications AttendanceNotification[]
+  makeupSessions MakeupSession[]
+  attendancePolicy AttendancePolicy? @relation(fields: [attendancePolicyId], references: [id])
+  attendancePolicyId String?
+
+  // Grading & Assessment Relations
+  assessmentCategories AssessmentCategory[]
+  assessments         Assessment[]
+  gradeCalculations   GradeCalculation[]
+  gradeDistributions  GradeDistribution[]
+  gradeCurves         GradeCurve[]
+
+  @@unique([courseId, semesterId, sectionCode])
+  @@map("sections")
+}
+
+// People
+model Student {
+  id           String    @id @default(cuid())
+  userId       String    @unique
+  departmentId String
+  programId    String
+  studentId    String    @unique // Institutional student ID
+  
+  // Academic Information
+  admissionDate    DateTime
+  graduationDate   DateTime?
+  expectedGradDate DateTime?
+  gpa              Float?    @default(0.0)
+  cumulativeGPA    Float?    @default(0.0)
+  totalCredits     Int       @default(0)
+  completedCredits Int       @default(0)
+  academicStanding AcademicStanding @default(GOOD_STANDING)
+  
+  // Student Details
+  admissionType    AdmissionType @default(REGULAR)
+  enrollmentType   EnrollmentType @default(FULL_TIME)
+  residencyStatus  ResidencyStatus @default(IN_STATE)
+  
+  // Financial Information
+  tuitionBalance   Float?    @default(0.0)
+  financialAidEligible Boolean @default(false)
+  scholarships     Json?     // Array of scholarship information
+  
+  // Contact & Emergency Information
+  emergencyContact Json?     // Emergency contact details
+  parentGuardian   Json?     // Parent/Guardian information
+  
+  // Academic History
+  previousInstitutions Json? // Array of previous education
+  transferCredits     Int    @default(0)
+  
+  // File Management
+  profilePhotoUrl     String?
+  documents           Json?  // Array of document URLs and metadata
+  
+  // Status and Tracking
+  status       StudentStatus @default(ACTIVE)
+  isActive     Boolean       @default(true)
+  lastActive   DateTime?
+  notes        String?       // Administrative notes
+  
+  // Audit Fields
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime? // Soft delete
+  createdBy    String?   // Who created the record
+  updatedBy    String?   // Who last updated the record
+
+  // Relations
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department  Department   @relation(fields: [departmentId], references: [id])
+  program     Program      @relation(fields: [programId], references: [id])
+  enrollments Enrollment[]
+  attendances Attendance[]
+  academicRecords AcademicRecord[]
+  transcripts     Transcript[]
+  enrollmentCarts EnrollmentCart[]
+  waitlists       Waitlist[]
+  enrollmentHistory EnrollmentHistory[]
+  enrollmentValidations EnrollmentValidation[]
+  scheduleConflicts ScheduleConflict[]
+  
+  // Attendance Management Relations
+  attendanceRecords AttendanceRecord[]
+  qrCodeScans       QRCodeScan[]
+  geofenceViolations GeofenceViolation[]
+  attendanceAnalytics AttendanceAnalytics[]
+  attendanceNotifications AttendanceNotification[]
+  makeupSessionRegistrations MakeupSessionRegistration[]
+
+  // Grading & Assessment Relations
+  grades            Grade[]
+  submissions       Submission[]
+  plagiarismReports PlagiarismReport[]
+  gradeAppeals      GradeAppeal[]
+  gradeCalculations GradeCalculation[]
+  peerReviewsGiven  PeerAssessment[] @relation("PeerReviewer")
+  peerReviewsReceived PeerAssessment[] @relation("PeerReviewee")
+
+  @@map("students")
+}
+
+model Faculty {
+  id              String       @id @default(cuid())
+  userId          String       @unique
+  departmentId    String
+  facultyId       String       @unique // Institutional faculty ID
+  hireDate        DateTime
+  rank            FacultyRank
+  status          FacultyStatus @default(ACTIVE)
+  officeNumber    String?
+  officeHours     Json?        // Office hours schedule
+  maxWorkloadHours Decimal     @default(12) // Maximum teaching load per semester
+  specializations Json?        // Areas of expertise
+  qualifications  Json?        // Education and certifications
+  researchInterests Json?      // Research areas
+  phoneExtension  String?
+  emergencyContact Json?       // Emergency contact information
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  deletedAt       DateTime?
+
+  // Relations
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department      Department       @relation(fields: [departmentId], references: [id])
+  sections        Section[]
+  workloadAssignments FacultyWorkload[]
+  scheduleBlocks  ScheduleBlock[]
+  availability    FacultyAvailability[]
+  conflicts       SchedulingConflict[]
+  
+  // Attendance Management Relations
+  attendanceNotifications AttendanceNotification[]
+  makeupSessions  MakeupSession[]
+
+  @@map("faculty")
+}
+
+model Administrator {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  adminId   String    @unique // Institutional admin ID
+  title     String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("administrators")
+}
+
+// Academic Operations
+model Enrollment {
+  id         String           @id @default(cuid())
+  studentId  String
+  sectionId  String
+  status     EnrollmentStatus @default(ENROLLED)
+  enrolledAt DateTime         @default(now())
+  droppedAt  DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id])
+  section Section @relation(fields: [sectionId], references: [id])
+  grades  Grade[]
+
+  @@unique([studentId, sectionId])
+  @@map("enrollments")
+}
+
+model Grade {
+  id               String        @id @default(cuid())
+  enrollmentId     String?
+  assessmentId     String?
+  gradeScaleId     String?
+  gradeRangeId     String?
+  submissionId     String?
+  type             GradeType
+  name             String        // e.g., "Midterm", "Final", "Assignment 1"
+  points           Float
+  maxPoints        Float
+  percentage       Float?        // Calculated field
+  letterGrade      String?       // A, B, C, D, F
+  comments         String?
+  rubricScore      Json?         // Detailed rubric scoring
+  feedbackAudio    String?       // Audio feedback file path
+  feedbackVideo    String?       // Video feedback file path
+  isExtraCredit    Boolean       @default(false)
+  isDropped        Boolean       @default(false)
+  isLate           Boolean       @default(false)
+  lateDays         Int           @default(0)
+  latePenalty      Float?
+  curveAdjustment  Float?
+  originalPoints   Float?
+  revision         Int           @default(1)
+  isPublished      Boolean       @default(false)
+  publishedAt      DateTime?
+  gradedAt         DateTime?
+  gradedBy         String?
+  studentId        String        // Add this for direct relation to Student
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  // Relations
+  enrollment       Enrollment?   @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  assessment       Assessment?   @relation(fields: [assessmentId], references: [id])
+  student          Student       @relation(fields: [studentId], references: [id])
+  gradeScale       GradeScale?   @relation(fields: [gradeScaleId], references: [id])
+  gradeRange       GradeRange?   @relation(fields: [gradeRangeId], references: [id])
+  submission       Submission?   @relation(fields: [submissionId], references: [id])
+  gradeAudits      GradeAudit[]
+  appealRequests   GradeAppeal[]
+
+  @@map("grades")
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  sectionId   String
+  title       String
+  description String?
+  type        GradeType
+  maxPoints   Float
+  dueDate     DateTime
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  section     Section      @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@map("assignments")
+}
+
+model Submission {
+  id                    String                @id @default(cuid())
+  assignmentId          String?
+  assessmentId          String?
+  studentId             String
+  content               String?               // Text content
+  fileUrl               String?               // Legacy field
+  files                 SubmissionFile[]      // New file relationship
+  status                SubmissionStatus      @default(DRAFT)
+  attemptNumber         Int                   @default(1)
+  timeSpent             Int?                  // Minutes
+  ipAddress             String?
+  userAgent             String?
+  submittedAt           DateTime?
+  lastModified          DateTime              @updatedAt
+  gradedAt              DateTime?
+  points                Float?
+  feedback              String?
+  isLate                Boolean               @default(false)
+  plagiarismScore       Float?
+  plagiarismStatus      PlagiarismStatus?
+  wordCount             Int?
+  characterCount        Int?
+  isValid               Boolean               @default(true)
+  validationErrors      Json?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  // Relations
+  assignment            Assignment?           @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assessment            Assessment?           @relation(fields: [assessmentId], references: [id])
+  student               Student               @relation(fields: [studentId], references: [id])
+  grades                Grade[]
+  plagiarismReports     PlagiarismReport[]
+  peerAssessments       PeerAssessment[]
+
+  @@unique([assignmentId, studentId])
+  @@unique([assessmentId, studentId, attemptNumber])
+  @@index([studentId])
+  @@index([submittedAt])
+  @@map("submissions")
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  sectionId String
+  studentId String
+  date      DateTime
+  status    AttendanceStatus
+  notes     String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  // Relations
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id])
+
+  @@unique([sectionId, studentId, date])
+  @@map("attendances")
+}
+
+// Academic Records and Transcripts
+model AcademicRecord {
+  id           String    @id @default(cuid())
+  studentId    String
+  semesterId   String
+  year         Int
+  semesterType SemesterType
+  gpa          Float?    @default(0.0)
+  creditsAttempted Int   @default(0)
+  creditsEarned    Int   @default(0)
+  qualityPoints   Float  @default(0.0)
+  academicStanding AcademicStanding @default(GOOD_STANDING)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Relations
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  semester  Semester @relation(fields: [semesterId], references: [id])
+
+  @@unique([studentId, semesterId])
+  @@map("academic_records")
+}
+
+model Transcript {
+  id              String       @id @default(cuid())
+  studentId       String
+  type            TranscriptType @default(UNOFFICIAL)
+  requestDate     DateTime     @default(now())
+  generatedDate   DateTime?
+  status          TranscriptStatus @default(PENDING)
+  fileUrl         String?
+  recipientName   String?
+  recipientEmail  String?
+  recipientAddress String?
+  purpose         String?
+  notes           String?
+  generatedBy     String?      // User who generated the transcript
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("transcripts")
+}
+
+// Enhanced Enrollment Management Models
+model EnrollmentCart {
+  id           String               @id @default(cuid())
+  studentId    String
+  semesterId   String
+  status       CartStatus           @default(ACTIVE)
+  totalCredits Int                  @default(0)
+  isSubmitted  Boolean              @default(false)
+  submittedAt  DateTime?
+  confirmedAt  DateTime?
+  expiresAt    DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  // Relations
+  student    Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  semester   Semester            @relation(fields: [semesterId], references: [id])
+  cartItems  EnrollmentCartItem[]
+
+  @@unique([studentId, semesterId])
+  @@map("enrollment_carts")
+}
+
+model EnrollmentCartItem {
+  id                String            @id @default(cuid())
+  cartId            String
+  sectionId         String
+  priority          Int               @default(1) // Priority order for enrollment
+  addedAt           DateTime          @default(now())
+  validationResult  Json?             // Store validation results
+  isValid           Boolean           @default(false)
+  conflicts         String[]          // List of conflict types
+  prerequisites     Json?             // Prerequisite validation details
+
+  // Relations
+  cart    EnrollmentCart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  section Section        @relation(fields: [sectionId], references: [id])
+
+  @@unique([cartId, sectionId])
+  @@map("enrollment_cart_items")
+}
+
+model Waitlist {
+  id              String            @id @default(cuid())
+  studentId       String
+  sectionId       String
+  priority        Int               @default(0) // Higher number = higher priority
+  position        Int               // Position in queue
+  joinedAt        DateTime          @default(now())
+  notifiedAt      DateTime?
+  enrolledAt      DateTime?
+  removedAt       DateTime?
+  status          WaitlistStatus    @default(ACTIVE)
+  priorityType    PriorityType      @default(STANDARD)
+  autoEnroll      Boolean           @default(true)
+  notificationPrefs Json?           // Email, SMS preferences
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, sectionId])
+  @@index([sectionId, priority])
+  @@index([sectionId, position])
+  @@map("waitlists")
+}
+
+model EnrollmentHistory {
+  id              String                @id @default(cuid())
+  studentId       String
+  sectionId       String
+  action          EnrollmentAction      @default(ENROLLED)
+  status          EnrollmentStatus
+  previousStatus  EnrollmentStatus?
+  reason          String?
+  processedBy     String?               // Staff member who processed
+  processedAt     DateTime              @default(now())
+  effectiveDate   DateTime?
+  metadata        Json?                 // Additional context
+  isSystemAction  Boolean               @default(false)
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id])
+  section Section @relation(fields: [sectionId], references: [id])
+
+  @@index([studentId])
+  @@index([sectionId])
+  @@index([processedAt])
+  @@map("enrollment_history")
+}
+
+model EnrollmentValidation {
+  id                String                    @id @default(cuid())
+  studentId         String
+  sectionId         String
+  validationType    EnrollmentValidationType
+  status            ValidationStatus          @default(PENDING)
+  result            Json?                     // Detailed validation results
+  issues            String[]                  // List of issues found
+  warnings          String[]                  // Non-blocking warnings
+  bypassReason      String?                   // Reason for manual bypass
+  bypassedBy        String?                   // Staff who bypassed
+  bypassedAt        DateTime?
+  validatedAt       DateTime                  @default(now())
+  expiresAt         DateTime?
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id])
+  section Section @relation(fields: [sectionId], references: [id])
+
+  @@index([studentId])
+  @@index([sectionId])
+  @@index([validationType])
+  @@map("enrollment_validations")
+}
+
+model EnrollmentRestriction {
+  id              String                  @id @default(cuid())
+  type            RestrictionType
+  targetType      RestrictionTarget       // STUDENT, COURSE, SECTION, PROGRAM
+  targetId        String                  // ID of the target
+  reason          String
+  description     String?
+  startDate       DateTime?
+  endDate         DateTime?
+  isActive        Boolean                 @default(true)
+  severity        RestrictionSeverity     @default(BLOCKING)
+  bypassLevel     BypassLevel             @default(STAFF)
+  metadata        Json?
+  createdBy       String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  @@index([type])
+  @@index([targetType, targetId])
+  @@index([isActive])
+  @@map("enrollment_restrictions")
+}
+
+model EnrollmentDeadline {
+  id              String           @id @default(cuid())
+  semesterId      String
+  type            DeadlineType
+  date            DateTime
+  description     String?
+  isActive        Boolean          @default(true)
+  exemptions      Json?            // Student groups with exemptions
+  penalties       Json?            // Late enrollment penalties
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  // Relations
+  semester Semester @relation(fields: [semesterId], references: [id])
+
+  @@unique([semesterId, type])
+  @@map("enrollment_deadlines")
+}
+
+model ScheduleConflict {
+  id              String              @id @default(cuid())
+  studentId       String
+  sectionId1      String              // First conflicting section
+  sectionId2      String              // Second conflicting section
+  conflictType    ConflictType
+  severity        ConflictSeverity    @default(BLOCKING)
+  timeOverlap     Json?               // Details about time overlap
+  isResolved      Boolean             @default(false)
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  resolution      String?
+  detectedAt      DateTime            @default(now())
+
+  // Relations
+  student  Student @relation(fields: [studentId], references: [id])
+  section1 Section @relation("ConflictSection1", fields: [sectionId1], references: [id])
+  section2 Section @relation("ConflictSection2", fields: [sectionId2], references: [id])
+
+  @@index([studentId])
+  @@index([isResolved])
+  @@map("schedule_conflicts")
+}
+
+model EnrollmentStatistics {
+  id              String    @id @default(cuid())
+  sectionId       String
+  semesterId      String
+  enrolledCount   Int       @default(0)
+  waitlistCount   Int       @default(0)
+  droppedCount    Int       @default(0)
+  capacity        Int
+  utilizationRate Float     @default(0)
+  lastUpdated     DateTime  @default(now())
+  metadata        Json?     // Additional metrics
+
+  // Relations
+  section  Section  @relation(fields: [sectionId], references: [id])
+  semester Semester @relation(fields: [semesterId], references: [id])
+
+  @@unique([sectionId, semesterId])
+  @@map("enrollment_statistics")
+}
+
+// Enums
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum DegreeType {
+  ASSOCIATE
+  BACHELOR
+  MASTER
+  DOCTORAL
+  CERTIFICATE
+}
+
+enum SemesterType {
+  FALL
+  SPRING
+  SUMMER
+  WINTER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  DROPPED
+  SUSPENDED
+}
+
+enum FacultyRank {
+  INSTRUCTOR
+  ASSISTANT_PROFESSOR
+  ASSOCIATE_PROFESSOR
+  PROFESSOR
+  EMERITUS
+}
+
+enum FacultyStatus {
+  ACTIVE
+  ON_LEAVE
+  RETIRED
+  TERMINATED
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  DROPPED
+  WITHDRAWN
+  COMPLETED
+}
+
+enum GradeType {
+  ASSIGNMENT
+  QUIZ
+  EXAM
+  PROJECT
+  PARTICIPATION
+  FINAL
+  MIDTERM
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  GRADED
+  LATE
+  RETURNED
+  RESUBMITTED
+  FLAGGED
+}
+
+enum PlagiarismStatus {
+  NOT_CHECKED
+  CLEAN
+  SUSPICIOUS
+  FLAGGED
+  CONFIRMED
+  RESOLVED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+  SICK
+  EMERGENCY
+}
+
+enum AcademicStanding {
+  GOOD_STANDING
+  PROBATION
+  SUSPENSION
+  DISMISSAL
+  HONORS
+  DEANS_LIST
+}
+
+enum AdmissionType {
+  REGULAR
+  TRANSFER
+  INTERNATIONAL
+  READMISSION
+  VISITING
+  DUAL_ENROLLMENT
+}
+
+enum EnrollmentType {
+  FULL_TIME
+  PART_TIME
+  AUDIT
+  WITHDRAWN
+}
+
+enum ResidencyStatus {
+  IN_STATE
+  OUT_OF_STATE
+  INTERNATIONAL
+}
+
+enum TranscriptType {
+  OFFICIAL
+  UNOFFICIAL
+  PARTIAL
+}
+
+enum TranscriptStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  DELIVERED
+  FAILED
+}
+
+enum CourseLevel {
+  UNDERGRADUATE
+  GRADUATE
+  DOCTORAL
+  CERTIFICATE
+  CONTINUING_EDUCATION
+}
+
+enum CourseStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVISION_REQUIRED
+  WITHDRAWN
+}
+
+enum PrerequisiteType {
+  REQUIRED
+  RECOMMENDED
+  OPTIONAL
+}
+
+enum CorequisiteType {
+  CONCURRENT
+  BEFORE
+  AFTER
+}
+
+enum CourseType {
+  REQUIRED
+  ELECTIVE
+  CORE
+  GENERAL_EDUCATION
+  MAJOR_ELECTIVE
+  FREE_ELECTIVE
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum ScheduleType {
+  LECTURE
+  LAB
+  SEMINAR
+  ONLINE
+  HYBRID
+  FIELDWORK
+  CLINICAL
+  PRACTICUM
+  INDEPENDENT_STUDY
+}
+
+enum FacultyRole {
+  INSTRUCTOR
+  ASSISTANT
+  COORDINATOR
+  SUPERVISOR
+  GUEST_LECTURER
+}
+
+// Enhanced Enrollment Management Enums
+enum CartStatus {
+  ACTIVE
+  SUBMITTED
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+
+enum WaitlistStatus {
+  ACTIVE
+  NOTIFIED
+  ENROLLED
+  REMOVED
+  EXPIRED
+}
+
+enum PriorityType {
+  STANDARD
+  SENIOR
+  GRADUATE
+  HONORS
+  DISABILITY
+  ATHLETE
+  VETERAN
+  STAFF
+  FACULTY
+}
+
+enum EnrollmentAction {
+  ENROLLED
+  DROPPED
+  WAITLISTED
+  REMOVED_FROM_WAITLIST
+  TRANSFERRED
+  WITHDRAWN
+  AUDIT_ADDED
+  AUDIT_REMOVED
+}
+
+enum EnrollmentValidationType {
+  PREREQUISITES
+  COREQUISITES
+  CREDIT_LIMITS
+  SCHEDULE_CONFLICTS
+  FINANCIAL_CLEARANCE
+  ACADEMIC_STANDING
+  CAPACITY_CHECK
+  RESTRICTION_CHECK
+  DEADLINE_CHECK
+  DUPLICATE_ENROLLMENT
+}
+
+enum ValidationStatus {
+  PENDING
+  PASSED
+  FAILED
+  WARNING
+  BYPASSED
+  EXPIRED
+}
+
+enum RestrictionType {
+  FINANCIAL_HOLD
+  ACADEMIC_PROBATION
+  DISCIPLINARY_HOLD
+  IMMUNIZATION_HOLD
+  REGISTRATION_HOLD
+  GRADUATION_HOLD
+  PARKING_HOLD
+  LIBRARY_HOLD
+  INCOMPLETE_RECORDS
+  ADVISOR_APPROVAL_REQUIRED
+}
+
+enum RestrictionTarget {
+  STUDENT
+  COURSE
+  SECTION
+  PROGRAM
+  DEPARTMENT
+}
+
+enum RestrictionSeverity {
+  BLOCKING
+  WARNING
+  INFORMATIONAL
+}
+
+enum BypassLevel {
+  STAFF
+  ADVISOR
+  DEAN
+  REGISTRAR
+  SYSTEM_ADMIN
+}
+
+enum DeadlineType {
+  ENROLLMENT_OPEN
+  ENROLLMENT_CLOSE
+  ADD_DEADLINE
+  DROP_DEADLINE
+  WITHDRAWAL_DEADLINE
+  GRADE_SUBMISSION
+  FINAL_GRADES
+}
+
+enum ConflictType {
+  TIME_OVERLAP
+  SAME_COURSE
+  CREDIT_LIMIT_EXCEEDED
+  PREREQUISITE_CONFLICT
+  ROOM_CONFLICT
+  INSTRUCTOR_CONFLICT
+}
+
+enum ConflictSeverity {
+  BLOCKING
+  WARNING
+  INFORMATIONAL
+}
+
+// ==================== SCHEDULING SYSTEM ENUMS ====================
+
+enum TimeSlotType {
+  STANDARD      // Regular class periods
+  EXTENDED      // Longer periods (labs, seminars)
+  COMPRESSED    // Shorter periods
+  CUSTOM        // Custom duration
+  BREAK         // Break periods
+  LUNCH         // Lunch periods
+}
+
+enum RoomType {
+  CLASSROOM     // Standard classroom
+  LABORATORY    // Laboratory/workshop
+  AUDITORIUM    // Large auditorium
+  SEMINAR_ROOM  // Small seminar room
+  LIBRARY       // Library space
+  GYMNASIUM     // Gym/sports facility
+  CONFERENCE_ROOM // Meeting/conference room
+  COMPUTER_LAB  // Computer laboratory
+  EXAM_HALL     // Examination hall
+  OUTDOOR       // Outdoor space
+}
+
+enum ScheduleBlockType {
+  COURSE_LECTURE    // Regular course lecture
+  COURSE_LAB        // Laboratory session
+  COURSE_TUTORIAL   // Tutorial/discussion
+  COURSE_SEMINAR    // Seminar
+  COURSE_EXAM       // Examination
+  FACULTY_MEETING   // Faculty meeting
+  ADMIN_MEETING     // Administrative meeting
+  MAINTENANCE       // Room maintenance
+  EVENT             // Special event
+  RESERVED          // Reserved time
+}
+
+enum ScheduleStatus {
+  SCHEDULED     // Confirmed and scheduled
+  TENTATIVE     // Tentatively scheduled
+  CANCELLED     // Cancelled
+  POSTPONED     // Postponed
+  RESCHEDULED   // Rescheduled
+  COMPLETED     // Completed
+}
+
+// ==================== SCHEDULING SYSTEM MODELS ====================
+
+model TimeSlot {
+  id          String        @id @default(cuid())
+  dayOfWeek   DayOfWeek
+  startTime   String        // Format: "HH:MM" (e.g., "08:00")
+  endTime     String        // Format: "HH:MM" (e.g., "09:30")
+  duration    Int           // Duration in minutes
+  type        TimeSlotType  @default(STANDARD)
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  scheduleBlocks      ScheduleBlock[]
+  roomAvailability    RoomAvailability[]
+  facultyAvailability FacultyAvailability[]
+  conflicts           SchedulingConflict[]
+  roomBookings        RoomBooking[]
+
+  @@unique([dayOfWeek, startTime, endTime])
+  @@map("time_slots")
+}
+
+model Room {
+  id              String      @id @default(cuid())
+  building        String
+  roomNumber      String
+  name            String?     // Room name/identifier
+  type            RoomType    @default(CLASSROOM)
+  capacity        Int
+  features        Json?       // Array of features (projector, whiteboard, etc.)
+  equipment       Json?       // Equipment available in room
+  accessibility   Json?       // Accessibility features
+  description     String?
+  isActive        Boolean     @default(true)
+  bookingPolicy   Json?       // Booking rules and restrictions
+  maintenanceNotes String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  // Relations
+  scheduleBlocks   ScheduleBlock[]
+  roomAvailability RoomAvailability[]
+  conflicts        SchedulingConflict[]
+  bookings         RoomBooking[]
+  maintenance      RoomMaintenance[]
+
+  @@unique([building, roomNumber])
+  @@map("rooms")
+}
+
+model ScheduleBlock {
+  id              String            @id @default(cuid())
+  semesterId      String
+  courseId        String?           // Null for non-course bookings
+  sectionId       String?           // Null for non-section bookings
+  facultyId       String?
+  roomId          String?
+  timeSlotId      String
+  title           String?           // Custom title for non-course blocks
+  type            ScheduleBlockType @default(COURSE_LECTURE)
+  status          ScheduleStatus    @default(SCHEDULED)
+  priority        Int               @default(0) // Higher number = higher priority
+  isRecurring     Boolean           @default(true)
+  startDate       DateTime          // First occurrence
+  endDate         DateTime          // Last occurrence
+  exceptions      Json?             // Dates when this block doesn't occur
+  notes           String?
+  metadata        Json?             // Additional scheduling data
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  createdBy       String?
+  approvedBy      String?
+  approvedAt      DateTime?
+
+  // Relations
+  semester    Semester  @relation(fields: [semesterId], references: [id])
+  course      Course?   @relation(fields: [courseId], references: [id])
+  section     Section?  @relation(fields: [sectionId], references: [id])
+  faculty     Faculty?  @relation(fields: [facultyId], references: [id])
+  room        Room?     @relation(fields: [roomId], references: [id])
+  timeSlot    TimeSlot  @relation(fields: [timeSlotId], references: [id])
+  conflictsAsBlock1 SchedulingConflict[] @relation("ConflictBlock1")
+  conflictsAsBlock2 SchedulingConflict[] @relation("ConflictBlock2")
+
+  @@index([semesterId, timeSlotId])
+  @@index([roomId, timeSlotId])
+  @@index([facultyId, timeSlotId])
+  @@map("schedule_blocks")
+}
+
+model FacultyAvailability {
+  id            String       @id @default(cuid())
+  facultyId     String
+  timeSlotId    String
+  semesterId    String?      // Null for general availability
+  dayOfWeek     DayOfWeek
+  startTime     String       // Format: "HH:MM"
+  endTime       String       // Format: "HH:MM"
+  isAvailable   Boolean      @default(true)
+  isPreferred   Boolean      @default(false)
+  notes         String?
+  priority      Int          @default(0) // Higher = more preferred
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relations
+  faculty       Faculty      @relation(fields: [facultyId], references: [id])
+  timeSlot      TimeSlot     @relation(fields: [timeSlotId], references: [id])
+  semester      Semester?    @relation(fields: [semesterId], references: [id])
+
+  @@unique([facultyId, timeSlotId, semesterId])
+  @@map("faculty_availability")
+}
+
+model RoomAvailability {
+  id            String       @id @default(cuid())
+  roomId        String
+  timeSlotId    String
+  semesterId    String?      // Null for general availability
+  dayOfWeek     DayOfWeek
+  startTime     String       // Format: "HH:MM"
+  endTime       String       // Format: "HH:MM"
+  isAvailable   Boolean      @default(true)
+  maintenanceType String?    // Type of maintenance if unavailable
+  notes         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relations
+  room          Room         @relation(fields: [roomId], references: [id])
+  timeSlot      TimeSlot     @relation(fields: [timeSlotId], references: [id])
+  semester      Semester?    @relation(fields: [semesterId], references: [id])
+
+  @@unique([roomId, timeSlotId, semesterId])
+  @@map("room_availability")
+}
+
+model SchedulingConflict {
+  id                String          @id @default(cuid())
+  type              ConflictType
+  severity          ConflictSeverity
+  scheduleBlockId1  String?         // First conflicting schedule block
+  scheduleBlockId2  String?         // Second conflicting schedule block
+  facultyId         String?         // Faculty involved in conflict
+  roomId            String?         // Room involved in conflict
+  timeSlotId        String          // Time slot where conflict occurs
+  semesterId        String
+  description       String
+  resolution        String?         // How conflict was resolved
+  isResolved        Boolean         @default(false)
+  resolvedBy        String?         // User who resolved the conflict
+  resolvedAt        DateTime?
+  metadata          Json?           // Additional conflict data
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  // Relations
+  scheduleBlock1    ScheduleBlock?  @relation("ConflictBlock1", fields: [scheduleBlockId1], references: [id])
+  scheduleBlock2    ScheduleBlock?  @relation("ConflictBlock2", fields: [scheduleBlockId2], references: [id])
+  faculty           Faculty?        @relation(fields: [facultyId], references: [id])
+  room              Room?           @relation(fields: [roomId], references: [id])
+  timeSlot          TimeSlot        @relation(fields: [timeSlotId], references: [id])
+  semester          Semester        @relation(fields: [semesterId], references: [id])
+
+  @@map("scheduling_conflicts")
+}
+
+model RoomBooking {
+  id              String            @id @default(cuid())
+  roomId          String
+  timeSlotId      String
+  semesterId      String
+  title           String
+  description     String?
+  type            ScheduleBlockType @default(EVENT)
+  status          ScheduleStatus    @default(SCHEDULED)
+  bookedBy        String            // User who made the booking
+  approvedBy      String?           // User who approved the booking
+  startDate       DateTime
+  endDate         DateTime
+  isRecurring     Boolean           @default(false)
+  recurrencePattern Json?           // Recurrence information
+  attendeeCount   Int?
+  equipment       Json?             // Equipment requested
+  setup           Json?             // Room setup requirements
+  specialInstructions String?
+  contactInfo     Json?             // Contact information
+  priority        Int               @default(0)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  cancelledAt     DateTime?
+  cancellationReason String?
+
+  // Relations
+  room            Room              @relation(fields: [roomId], references: [id])
+  timeSlot        TimeSlot          @relation(fields: [timeSlotId], references: [id])
+  semester        Semester          @relation(fields: [semesterId], references: [id])
+
+  @@index([roomId, timeSlotId])
+  @@map("room_bookings")
+}
+
+model RoomMaintenance {
+  id              String      @id @default(cuid())
+  roomId          String
+  title           String
+  description     String?
+  type            String      // e.g., "CLEANING", "REPAIR", "INSPECTION"
+  priority        Int         @default(0) // Higher = more urgent
+  status          String      @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED
+  scheduledStart  DateTime
+  scheduledEnd    DateTime
+  actualStart     DateTime?
+  actualEnd       DateTime?
+  assignedTo      String?     // Maintenance staff assigned
+  cost            Decimal?    @db.Decimal(10, 2)
+  notes           String?
+  completionNotes String?
+  isRecurring     Boolean     @default(false)
+  recurrencePattern Json?     // For recurring maintenance
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  createdBy       String
+
+  // Relations
+  room            Room        @relation(fields: [roomId], references: [id])
+
+  @@map("room_maintenance")
+}
+
+// Attendance Management System
+
+// Attendance Policy Configuration
+model AttendancePolicy {
+  id                    String   @id @default(cuid())
+  name                  String
+  description           String?
+  minimumAttendanceRate Decimal  @db.Decimal(5, 2) // Percentage (e.g., 75.00)
+  gracePeriodMinutes    Int      @default(15) // Late arrival grace period
+  allowLateEntry        Boolean  @default(true)
+  maxLateEntriesPerMonth Int     @default(3)
+  requireGeofencing     Boolean  @default(false)
+  geofenceRadius        Int?     // Meters
+  qrCodeExpiryMinutes   Int      @default(10)
+  isDefault             Boolean  @default(false)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  createdBy             String
+
+  // Relations
+  sections              Section[]
+  attendanceSessions    AttendanceSession[]
+
+  @@map("attendance_policies")
+}
+
+// Attendance Session for each class
+model AttendanceSession {
+  id                  String    @id @default(cuid())
+  sectionId           String
+  attendancePolicyId  String
+  sessionDate         DateTime
+  sessionType         SessionType @default(REGULAR)
+  startTime           DateTime
+  endTime             DateTime
+  actualStartTime     DateTime?
+  actualEndTime       DateTime?
+  location            String?
+  geofenceLatitude    Decimal?  @db.Decimal(10, 8)
+  geofenceLongitude   Decimal?  @db.Decimal(11, 8)
+  geofenceRadius      Int?      // Meters
+  qrCode              String?   @unique
+  qrCodeGeneratedAt   DateTime?
+  qrCodeExpiresAt     DateTime?
+  isActive            Boolean   @default(true)
+  isCancelled         Boolean   @default(false)
+  cancellationReason  String?
+  notes               String?
+  totalStudents       Int       @default(0)
+  presentStudents     Int       @default(0)
+  lateStudents        Int       @default(0)
+  absentStudents      Int       @default(0)
+  attendanceRate      Decimal?  @db.Decimal(5, 2)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  createdBy           String
+
+  // Relations
+  section             Section           @relation(fields: [sectionId], references: [id])
+  attendancePolicy    AttendancePolicy  @relation(fields: [attendancePolicyId], references: [id])
+  attendanceRecords   AttendanceRecord[]
+  qrScans             QRCodeScan[]
+  makeupSessions      MakeupSession[]
+
+  @@index([sectionId, sessionDate])
+  @@index([sessionDate])
+  @@map("attendance_sessions")
+}
+
+// Individual attendance records
+model AttendanceRecord {
+  id                    String        @id @default(cuid())
+  sessionId             String
+  studentId             String
+  status                AttendanceStatus
+  checkInTime           DateTime?
+  checkInMethod         CheckInMethod
+  location              String?
+  latitude              Decimal?      @db.Decimal(10, 8)
+  longitude             Decimal?      @db.Decimal(11, 8)
+  deviceInfo            Json?         // Device fingerprint for security
+  ipAddress             String?
+  isLate                Boolean       @default(false)
+  minutesLate           Int?
+  isExcused             Boolean       @default(false)
+  excuseReason          String?
+  excuseApprovedBy      String?
+  excuseApprovedAt      DateTime?
+  notes                 String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  recordedBy            String?       // Faculty/admin who recorded
+
+  // Relations
+  session               AttendanceSession @relation(fields: [sessionId], references: [id])
+  student               Student       @relation(fields: [studentId], references: [id])
+
+  @@unique([sessionId, studentId]) // One record per student per session
+  @@index([studentId])
+  @@index([sessionId])
+  @@map("attendance_records")
+}
+
+// QR Code scan logs for security and analytics
+model QRCodeScan {
+  id                String            @id @default(cuid())
+  sessionId         String
+  studentId         String?           // Null if scan failed
+  qrCode            String
+  scanTime          DateTime
+  isValid           Boolean
+  failureReason     String?
+  deviceInfo        Json?
+  ipAddress         String?
+  location          String?
+  latitude          Decimal?          @db.Decimal(10, 8)
+  longitude         Decimal?          @db.Decimal(11, 8)
+  createdAt         DateTime          @default(now())
+
+  // Relations
+  session           AttendanceSession @relation(fields: [sessionId], references: [id])
+  student           Student?          @relation(fields: [studentId], references: [id])
+
+  @@index([sessionId])
+  @@index([studentId])
+  @@index([scanTime])
+  @@map("qr_code_scans")
+}
+
+// Geofence violation logs
+model GeofenceViolation {
+  id                String    @id @default(cuid())
+  studentId         String
+  sessionId         String?
+  attemptedLocation String
+  latitude          Decimal   @db.Decimal(10, 8)
+  longitude         Decimal   @db.Decimal(11, 8)
+  requiredLatitude  Decimal?  @db.Decimal(10, 8)
+  requiredLongitude Decimal?  @db.Decimal(11, 8)
+  distanceFromRequired Int?   // Meters
+  violationType     ViolationType
+  deviceInfo        Json?
+  ipAddress         String?
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  student           Student   @relation(fields: [studentId], references: [id])
+
+  @@index([studentId])
+  @@index([createdAt])
+  @@map("geofence_violations")
+}
+
+// Attendance analytics and reports
+model AttendanceAnalytics {
+  id                    String    @id @default(cuid())
+  studentId             String?   // Null for section-wide analytics
+  sectionId             String?   // Null for student-wide analytics
+  semesterId            String?
+  periodStart           DateTime
+  periodEnd             DateTime
+  totalSessions         Int
+  attendedSessions      Int
+  lateArrivals          Int
+  excusedAbsences       Int
+  unexcusedAbsences     Int
+  attendanceRate        Decimal   @db.Decimal(5, 2)
+  lateRate              Decimal   @db.Decimal(5, 2)
+  trendDirection        TrendDirection
+  riskLevel             RiskLevel
+  lastCalculated        DateTime
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  student               Student?  @relation(fields: [studentId], references: [id])
+  section               Section?  @relation(fields: [sectionId], references: [id])
+
+  @@index([studentId])
+  @@index([sectionId])
+  @@index([semesterId])
+  @@map("attendance_analytics")
+}
+
+// Attendance notifications and alerts
+model AttendanceNotification {
+  id              String              @id @default(cuid())
+  studentId       String?
+  facultyId       String?
+  sectionId       String?
+  type            NotificationType
+  title           String
+  message         String
+  priority        NotificationPriority @default(MEDIUM)
+  isRead          Boolean             @default(false)
+  isSent          Boolean             @default(false)
+  sentAt          DateTime?
+  readAt          DateTime?
+  channels        NotificationChannel[]
+  metadata        Json?               // Additional context data
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  // Relations
+  student         Student?            @relation(fields: [studentId], references: [id])
+  faculty         Faculty?            @relation(fields: [facultyId], references: [id])
+  section         Section?            @relation(fields: [sectionId], references: [id])
+
+  @@index([studentId])
+  @@index([facultyId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("attendance_notifications")
+}
+
+// Makeup sessions for missed classes
+model MakeupSession {
+  id                  String    @id @default(cuid())
+  originalSessionId   String
+  sectionId           String
+  scheduleDate        DateTime
+  scheduleStartTime   DateTime
+  scheduleEndTime     DateTime
+  location            String?
+  capacity            Int?
+  registeredStudents  Int       @default(0)
+  status              MakeupSessionStatus @default(SCHEDULED)
+  instructorId        String?
+  notes               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  createdBy           String
+
+  // Relations
+  originalSession     AttendanceSession @relation(fields: [originalSessionId], references: [id])
+  section             Section   @relation(fields: [sectionId], references: [id])
+  instructor          Faculty?  @relation(fields: [instructorId], references: [id])
+  registrations       MakeupSessionRegistration[]
+
+  @@map("makeup_sessions")
+}
+
+// Student registrations for makeup sessions
+model MakeupSessionRegistration {
+  id              String        @id @default(cuid())
+  makeupSessionId String
+  studentId       String
+  registeredAt    DateTime      @default(now())
+  attended        Boolean       @default(false)
+  checkInTime     DateTime?
+  status          RegistrationStatus @default(REGISTERED)
+
+  // Relations
+  makeupSession   MakeupSession @relation(fields: [makeupSessionId], references: [id])
+  student         Student       @relation(fields: [studentId], references: [id])
+
+  @@unique([makeupSessionId, studentId])
+  @@map("makeup_session_registrations")
+}
+
+// Enums for Attendance Management
+enum SessionType {
+  REGULAR
+  MAKEUP
+  EXAM
+  LABORATORY
+  SEMINAR
+  FIELD_TRIP
+}
+
+enum CheckInMethod {
+  MANUAL
+  QR_CODE
+  GEOFENCING
+  FACIAL_RECOGNITION
+  NFC
+  BIOMETRIC
+}
+
+enum ViolationType {
+  OUTSIDE_GEOFENCE
+  GPS_SPOOFING
+  SUSPICIOUS_LOCATION
+  DEVICE_MISMATCH
+}
+
+enum TrendDirection {
+  IMPROVING
+  STABLE
+  DECLINING
+  CRITICAL
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum NotificationType {
+  ABSENT_ALERT
+  LATE_ARRIVAL
+  ATTENDANCE_WARNING
+  POLICY_VIOLATION
+  RISK_ASSESSMENT
+  MAKEUP_AVAILABLE
+  ATTENDANCE_REPORT
+}
+
+// ================================
+// GRADING & ASSESSMENT SYSTEM
+// ================================
+
+// Grade Scales and Schemes
+model GradeScale {
+  id              String              @id @default(cuid())
+  name            String
+  description     String?
+  type            GradeScaleType
+  isDefault       Boolean             @default(false)
+  isActive        Boolean             @default(true)
+  institutionWide Boolean             @default(false)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  createdBy       String
+
+  // Grade scale ranges
+  gradeRanges     GradeRange[]
+  
+  // Relations
+  courses         Course[]
+  assessments     Assessment[]
+  grades          Grade[]
+
+  @@map("grade_scales")
+}
+
+model GradeRange {
+  id              String      @id @default(cuid())
+  gradeScaleId    String
+  letter          String      // A, B, C, etc.
+  symbol          String?     // +, -, etc.
+  minPercentage   Decimal     @db.Decimal(5, 2)
+  maxPercentage   Decimal     @db.Decimal(5, 2)
+  minPoints       Decimal?    @db.Decimal(8, 2)
+  maxPoints       Decimal?    @db.Decimal(8, 2)
+  gpaValue        Decimal     @db.Decimal(3, 2)
+  qualityPoints   Decimal     @db.Decimal(3, 2)
+  description     String?
+  passThreshold   Boolean     @default(false)
+  honorRoll       Boolean     @default(false)
+  
+  // Relations
+  gradeScale      GradeScale  @relation(fields: [gradeScaleId], references: [id])
+  grades          Grade[]
+  gradeDistributions GradeDistribution[]
+
+  @@index([gradeScaleId])
+  @@map("grade_ranges")
+}
+
+// Assessment Categories and Types
+model AssessmentCategory {
+  id              String        @id @default(cuid())
+  sectionId       String
+  name            String
+  description     String?
+  weight          Decimal       @db.Decimal(5, 2) // Percentage weight
+  dropLowest      Int           @default(0)
+  isExtraCredit   Boolean       @default(false)
+  isActive        Boolean       @default(true)
+  displayOrder    Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  // Relations
+  section         Section       @relation(fields: [sectionId], references: [id])
+  assessments     Assessment[]
+
+  @@index([sectionId])
+  @@map("assessment_categories")
+}
+
+model Assessment {
+  id                    String              @id @default(cuid())
+  sectionId             String
+  categoryId            String?
+  gradeScaleId          String?
+  title                 String
+  description           String?
+  type                  AssessmentType
+  totalPoints           Decimal             @db.Decimal(8, 2)
+  weight                Decimal?            @db.Decimal(5, 2)
+  dueDate               DateTime?
+  submissionDeadline    DateTime?
+  isPublished           Boolean             @default(false)
+  allowLateSubmission   Boolean             @default(false)
+  latePenaltyPerDay     Decimal?            @db.Decimal(5, 2)
+  maxLateDays           Int?
+  isExtraCredit         Boolean             @default(false)
+  rubricId              String?
+  plagiarismCheckEnabled Boolean            @default(false)
+  anonymousGrading      Boolean             @default(false)
+  curveEnabled          Boolean             @default(false)
+  curveType             CurveType?
+  instructions          String?
+  submissionFormat      SubmissionFormat[]
+  maxAttempts           Int                 @default(1)
+  timeLimit             Int?                // Minutes
+  isActive              Boolean             @default(true)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  createdBy             String
+
+  // Relations
+  section               Section             @relation(fields: [sectionId], references: [id])
+  category              AssessmentCategory? @relation(fields: [categoryId], references: [id])
+  gradeScale            GradeScale?         @relation(fields: [gradeScaleId], references: [id])
+  rubric                Rubric?             @relation(fields: [rubricId], references: [id])
+  grades                Grade[]
+  submissions           Submission[]
+  plagiarismReports     PlagiarismReport[]
+  peerAssessments       PeerAssessment[]
+  gradeDistributions    GradeDistribution[]
+  gradeCurves           GradeCurve[]
+
+  @@index([sectionId])
+  @@index([categoryId])
+  @@index([dueDate])
+  @@map("assessments")
+}
+
+
+
+model SubmissionFile {
+  id              String      @id @default(cuid())
+  submissionId    String
+  filename        String
+  originalName    String
+  mimeType        String
+  size            Int
+  path            String
+  uploadedAt      DateTime    @default(now())
+  isProcessed     Boolean     @default(false)
+  processingError String?
+
+  // Relations
+  submission      Submission  @relation(fields: [submissionId], references: [id])
+
+  @@index([submissionId])
+  @@map("submission_files")
+}
+
+// Rubrics and Criteria
+model Rubric {
+  id              String          @id @default(cuid())
+  title           String
+  description     String?
+  totalPoints     Decimal         @db.Decimal(8, 2)
+  isTemplate      Boolean         @default(false)
+  isPublic        Boolean         @default(false)
+  createdBy       String
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  // Relations
+  criteria        RubricCriterion[]
+  assessments     Assessment[]
+
+  @@map("rubrics")
+}
+
+model RubricCriterion {
+  id              String              @id @default(cuid())
+  rubricId        String
+  title           String
+  description     String?
+  weight          Decimal             @db.Decimal(5, 2)
+  maxPoints       Decimal             @db.Decimal(8, 2)
+  displayOrder    Int                 @default(0)
+
+  // Relations
+  rubric          Rubric              @relation(fields: [rubricId], references: [id])
+  levels          RubricLevel[]
+
+  @@index([rubricId])
+  @@map("rubric_criteria")
+}
+
+model RubricLevel {
+  id              String          @id @default(cuid())
+  criterionId     String
+  title           String          // Excellent, Good, Fair, Poor
+  description     String
+  points          Decimal         @db.Decimal(8, 2)
+  displayOrder    Int             @default(0)
+
+  // Relations
+  criterion       RubricCriterion @relation(fields: [criterionId], references: [id])
+
+  @@index([criterionId])
+  @@map("rubric_levels")
+}
+
+// Academic Integrity
+model PlagiarismReport {
+  id                  String              @id @default(cuid())
+  assessmentId        String
+  submissionId        String?
+  studentId           String
+  score               Decimal             @db.Decimal(5, 2)
+  status              PlagiarismStatus
+  provider            String              // Turnitin, SafeAssign, etc.
+  reportUrl           String?
+  reportData          Json?
+  matches             PlagiarismMatch[]
+  reviewedBy          String?
+  reviewedAt          DateTime?
+  reviewNotes         String?
+  actionTaken         IntegrityAction?
+  isResolved          Boolean             @default(false)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  // Relations
+  assessment          Assessment          @relation(fields: [assessmentId], references: [id])
+  submission          Submission?         @relation(fields: [submissionId], references: [id])
+  student             Student             @relation(fields: [studentId], references: [id])
+
+  @@index([studentId])
+  @@index([assessmentId])
+  @@map("plagiarism_reports")
+}
+
+model PlagiarismMatch {
+  id                  String              @id @default(cuid())
+  reportId            String
+  sourceText          String
+  matchText           String
+  sourceUrl           String?
+  sourceTitle         String?
+  similarity          Decimal             @db.Decimal(5, 2)
+  wordCount           Int
+  startPosition       Int
+  endPosition         Int
+
+  // Relations
+  report              PlagiarismReport    @relation(fields: [reportId], references: [id])
+
+  @@index([reportId])
+  @@map("plagiarism_matches")
+}
+
+// Peer Assessment
+model PeerAssessment {
+  id                  String              @id @default(cuid())
+  assessmentId        String
+  submissionId        String
+  reviewerId          String              // Student doing the review
+  revieweeId          String              // Student being reviewed
+  score               Decimal?            @db.Decimal(8, 2)
+  feedback            String?
+  rubricScores        Json?
+  status              PeerReviewStatus    @default(PENDING)
+  isAnonymous         Boolean             @default(true)
+  submittedAt         DateTime?
+  dueDate             DateTime?
+  remindersSent       Int                 @default(0)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  // Relations
+  assessment          Assessment          @relation(fields: [assessmentId], references: [id])
+  submission          Submission          @relation(fields: [submissionId], references: [id])
+  reviewer            Student             @relation("PeerReviewer", fields: [reviewerId], references: [id])
+  reviewee            Student             @relation("PeerReviewee", fields: [revieweeId], references: [id])
+
+  @@unique([assessmentId, submissionId, reviewerId])
+  @@index([reviewerId])
+  @@index([revieweeId])
+  @@map("peer_assessments")
+}
+
+// Grade Analytics and Calculations
+model GradeCalculation {
+  id                  String                  @id @default(cuid())
+  studentId           String
+  sectionId           String
+  calculationType     CalculationType
+  currentGrade        Decimal?                @db.Decimal(5, 2)
+  projectedGrade      Decimal?                @db.Decimal(5, 2)
+  letterGrade         String?
+  gpaPoints           Decimal?                @db.Decimal(3, 2)
+  totalPoints         Decimal?                @db.Decimal(8, 2)
+  earnedPoints        Decimal?                @db.Decimal(8, 2)
+  weightedAverage     Decimal?                @db.Decimal(5, 2)
+  categoryBreakdown   Json?
+  trend               GradeTrend?
+  lastCalculated      DateTime                @default(now())
+  calculationData     Json?                   // Detailed calculation steps
+
+  // Relations
+  student             Student                 @relation(fields: [studentId], references: [id])
+  section             Section                 @relation(fields: [sectionId], references: [id])
+
+  @@unique([studentId, sectionId, calculationType])
+  @@index([studentId])
+  @@index([sectionId])
+  @@map("grade_calculations")
+}
+
+model GradeDistribution {
+  id              String      @id @default(cuid())
+  sectionId       String?
+  assessmentId    String?
+  gradeRangeId    String?
+  letterGrade     String
+  count           Int
+  percentage      Decimal     @db.Decimal(5, 2)
+  mean            Decimal?    @db.Decimal(5, 2)
+  median          Decimal?    @db.Decimal(5, 2)
+  mode            Decimal?    @db.Decimal(5, 2)
+  standardDev     Decimal?    @db.Decimal(5, 2)
+  calculatedAt    DateTime    @default(now())
+
+  // Relations
+  section         Section?    @relation(fields: [sectionId], references: [id])
+  assessment      Assessment? @relation(fields: [assessmentId], references: [id])
+  gradeRange      GradeRange? @relation(fields: [gradeRangeId], references: [id])
+
+  @@index([sectionId])
+  @@index([assessmentId])
+  @@map("grade_distributions")
+}
+
+// Grade Appeals and Audits
+model GradeAppeal {
+  id              String        @id @default(cuid())
+  gradeId         String
+  studentId       String
+  reason          String
+  description     String
+  status          AppealStatus  @default(SUBMITTED)
+  submittedAt     DateTime      @default(now())
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  decision        String?
+  newGrade        Decimal?      @db.Decimal(8, 2)
+  adminNotes      String?
+
+  // Relations
+  grade           Grade         @relation(fields: [gradeId], references: [id])
+  student         Student       @relation(fields: [studentId], references: [id])
+
+  @@index([studentId])
+  @@index([gradeId])
+  @@map("grade_appeals")
+}
+
+model GradeAudit {
+  id              String        @id @default(cuid())
+  gradeId         String
+  action          AuditAction
+  oldValue        Json?
+  newValue        Json?
+  changedBy       String
+  reason          String?
+  ipAddress       String?
+  userAgent       String?
+  timestamp       DateTime      @default(now())
+
+  // Relations
+  grade           Grade         @relation(fields: [gradeId], references: [id])
+
+  @@index([gradeId])
+  @@index([timestamp])
+  @@map("grade_audits")
+}
+
+// Curve and Statistical Analysis
+model GradeCurve {
+  id              String        @id @default(cuid())
+  assessmentId    String?
+  sectionId       String?
+  curveType       CurveType
+  parameters      Json          // Curve-specific parameters
+  originalMean    Decimal?      @db.Decimal(5, 2)
+  originalStdDev  Decimal?      @db.Decimal(5, 2)
+  targetMean      Decimal?      @db.Decimal(5, 2)
+  targetStdDev    Decimal?      @db.Decimal(5, 2)
+  appliedAt       DateTime      @default(now())
+  appliedBy       String
+  isActive        Boolean       @default(true)
+
+  // Relations
+  assessment      Assessment?   @relation(fields: [assessmentId], references: [id])
+  section         Section?      @relation(fields: [sectionId], references: [id])
+
+  @@index([assessmentId])
+  @@index([sectionId])
+  @@map("grade_curves")
+}
+
+// Enums for Grading System
+enum GradeScaleType {
+  LETTER          // A, B, C, D, F
+  PERCENTAGE      // 0-100%
+  POINTS          // 0-1000 points
+  PASS_FAIL       // P/F
+  SATISFACTORY    // S/U
+  CUSTOM          // Custom scale
+}
+
+enum AssessmentType {
+  ASSIGNMENT
+  QUIZ
+  EXAM
+  PROJECT
+  PRESENTATION
+  DISCUSSION
+  PARTICIPATION
+  HOMEWORK
+  LAB
+  ESSAY
+  PRACTICAL
+  PORTFOLIO
+  CAPSTONE
+  THESIS
+  FINAL_EXAM
+  MIDTERM_EXAM
+}
+
+enum SubmissionFormat {
+  TEXT
+  FILE_UPLOAD
+  PDF
+  DOCUMENT
+  SPREADSHEET
+  PRESENTATION
+  IMAGE
+  VIDEO
+  AUDIO
+  CODE
+  LINK
+  TURNITIN
+}
+
+enum GradeStatus {
+  PENDING
+  GRADED
+  REVIEWED
+  PUBLISHED
+  APPEALED
+  REVISED
+  FINAL
+}
+
+
+
+enum IntegrityAction {
+  WARNING
+  ZERO_GRADE
+  COURSE_FAILURE
+  ACADEMIC_PROBATION
+  SUSPENSION
+  DISMISSAL
+  COUNSELING
+  RESUBMISSION
+}
+
+enum PeerReviewStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+  EXEMPTED
+}
+
+enum CalculationType {
+  CURRENT
+  PROJECTED
+  FINAL
+  MIDTERM
+  WHAT_IF
+}
+
+enum GradeTrend {
+  IMPROVING
+  DECLINING
+  STABLE
+  FLUCTUATING
+}
+
+enum AppealStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  DENIED
+  WITHDRAWN
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  PUBLISH
+  UNPUBLISH
+  CURVE_APPLIED
+  APPEAL_PROCESSED
+}
+
+enum CurveType {
+  LINEAR
+  BELL_CURVE
+  SQUARE_ROOT
+  FLAT_SCALE
+  CUSTOM
+}
+
+enum NotificationPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  IN_APP
+  PUSH
+  WEBHOOK
+}
+
+enum MakeupSessionStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  CONFIRMED
+  ATTENDED
+  NO_SHOW
+  CANCELLED
+}
+
+// ============================================================================
+// LIBRARY MANAGEMENT SYSTEM MODELS
+// ============================================================================
+
+model Author {
+  id          String   @id @default(cuid())
+  firstName   String
+  lastName    String
+  biography   String?
+  birthDate   DateTime?
+  deathDate   DateTime?
+  nationality String?
+  website     String?
+  photoUrl    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  authorBooks AuthorBook[]
+
+  @@map("authors")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  parentId    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryHierarchy")
+  books    Book[]
+
+  @@map("categories")
+}
+
+model Publisher {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  address     String?
+  website     String?
+  email       String?
+  phone       String?
+  established DateTime?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  books Book[]
+
+  @@map("publishers")
+}
+
+model Book {
+  id              String    @id @default(cuid())
+  title           String
+  subtitle        String?
+  isbn10          String?   @unique
+  isbn13          String?   @unique
+  description     String?
+  publishedDate   DateTime?
+  edition         String?
+  pages           Int?
+  language        String    @default("en")
+  format          String    @default("physical") // physical, digital, audiobook
+  imageUrl        String?
+  price           Decimal?  @db.Decimal(10, 2)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Foreign Keys
+  categoryId  String?
+  publisherId String?
+
+  // Relations
+  category    Category?    @relation(fields: [categoryId], references: [id])
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id])
+  authorBooks AuthorBook[]
+  copies      BookCopy[]
+  reservations Reservation[]
+  digitalAccess DigitalAccess[]
+
+  @@map("books")
+}
+
+model AuthorBook {
+  id     String @id @default(cuid())
+  authorId String
+  bookId   String
+  role     String @default("author") // author, editor, translator, illustrator
+
+  // Relations
+  author Author @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  book   Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([authorId, bookId, role])
+  @@map("author_books")
+}
+
+model BookCopy {
+  id               String            @id @default(cuid())
+  barcode          String            @unique
+  status           String            @default("available") // available, checked_out, reserved, maintenance, lost, damaged
+  condition        String            @default("good") // excellent, good, fair, poor
+  location         String?
+  acquisitionDate  DateTime          @default(now())
+  lastInventoryDate DateTime?
+  notes            String?
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  // Foreign Keys
+  bookId String
+
+  // Relations
+  book         Book           @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  checkouts    Checkout[]
+  reservations Reservation[]
+
+  @@map("book_copies")
+}
+
+model LibraryUser {
+  id                String   @id @default(cuid())
+  userNumber        String   @unique
+  firstName         String
+  lastName          String
+  email             String   @unique
+  phone             String?
+  address           String?
+  city              String?
+  state             String?
+  zipCode           String?
+  dateOfBirth       DateTime?
+  membershipType    String   @default("standard") // standard, premium, faculty, student, staff
+  membershipExpiry  DateTime?
+  isActive          Boolean  @default(true)
+  barred            Boolean  @default(false)
+  barredReason      String?
+  barredUntil       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  checkouts     Checkout[]
+  reservations  Reservation[]
+  fines         Fine[]
+  digitalAccess DigitalAccess[]
+
+  @@map("library_users")
+}
+
+model Checkout {
+  id             String    @id @default(cuid())
+  checkoutDate   DateTime  @default(now())
+  dueDate        DateTime
+  returnDate     DateTime?
+  renewalCount   Int       @default(0)
+  maxRenewals    Int       @default(3)
+  checkedOutBy   String?   // staff member who processed checkout
+  returnedBy     String?   // staff member who processed return
+  notes          String?
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Foreign Keys
+  userId   String
+  copyId   String
+
+  // Relations
+  user     LibraryUser @relation(fields: [userId], references: [id])
+  copy     BookCopy    @relation(fields: [copyId], references: [id])
+  fines    Fine[]
+
+  @@map("checkouts")
+}
+
+model Reservation {
+  id              String    @id @default(cuid())
+  reservationDate DateTime  @default(now())
+  expiryDate      DateTime
+  notifiedDate    DateTime?
+  pickupDate      DateTime?
+  status          String    @default("pending") // pending, available, picked_up, expired, cancelled
+  priority        Int       @default(1)
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Foreign Keys
+  userId String
+  bookId String
+  copyId String?
+
+  // Relations
+  user LibraryUser @relation(fields: [userId], references: [id])
+  book Book        @relation(fields: [bookId], references: [id])
+  copy BookCopy?   @relation(fields: [copyId], references: [id])
+
+  @@map("reservations")
+}
+
+model Fine {
+  id          String    @id @default(cuid())
+  type        String    // overdue, lost, damage, processing
+  amount      Decimal   @db.Decimal(10, 2)
+  description String
+  assessedDate DateTime @default(now())
+  dueDate     DateTime
+  paidDate    DateTime?
+  paidAmount  Decimal?  @db.Decimal(10, 2)
+  waived      Boolean   @default(false)
+  waivedBy    String?
+  waivedReason String?
+  status      String    @default("outstanding") // outstanding, paid, waived, partial
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Foreign Keys
+  userId     String
+  checkoutId String?
+
+  // Relations
+  user     LibraryUser @relation(fields: [userId], references: [id])
+  checkout Checkout?   @relation(fields: [checkoutId], references: [id])
+
+  @@map("fines")
+}
+
+model DigitalResource {
+  id             String   @id @default(cuid())
+  title          String
+  description    String?
+  type           String   // ebook, audiobook, video, database, journal
+  url            String?
+  accessMethod   String   // direct, proxy, vpn
+  provider       String?
+  licenseType    String   // unlimited, concurrent, single
+  maxUsers       Int?
+  instructions   String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  digitalAccess DigitalAccess[]
+
+  @@map("digital_resources")
+}
+
+model DigitalAccess {
+  id           String    @id @default(cuid())
+  accessDate   DateTime  @default(now())
+  expiryDate   DateTime?
+  downloadDate DateTime?
+  viewCount    Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Foreign Keys
+  userId     String
+  resourceId String?
+  bookId     String?
+
+  // Relations
+  user     LibraryUser      @relation(fields: [userId], references: [id])
+  resource DigitalResource? @relation(fields: [resourceId], references: [id])
+  book     Book?            @relation(fields: [bookId], references: [id])
+
+  @@map("digital_access")
+}
+
+// ============================================================================
+// HR & PAYROLL SYSTEM MODELS
+// ============================================================================
+
+model Employee {
+  id             String   @id @default(cuid())
+  employeeNumber String   @unique
+  
+  // Personal Information
+  firstName      String
+  middleName     String?
+  lastName       String
+  preferredName  String?
+  dateOfBirth    DateTime
+  ssn            String   // Should be encrypted in production
+  gender         String
+  maritalStatus  String
+  citizenship    String   @default("US")
+  ethnicity      String?
+  veteranStatus  Boolean  @default(false)
+  disabilityStatus Boolean @default(false)
+  profilePhoto   String?
+
+  // Contact Information
+  personalEmail  String?
+  workEmail      String   @unique
+  personalPhone  String?
+  workPhone      String?
+  
+  // Address
+  homeStreet1    String
+  homeStreet2    String?
+  homeCity       String
+  homeState      String
+  homeZipCode    String
+  homeCountry    String   @default("US")
+  
+  // Mailing Address (optional)
+  mailingStreet1 String?
+  mailingStreet2 String?
+  mailingCity    String?
+  mailingState   String?
+  mailingZipCode String?
+  mailingCountry String?
+
+  // Employment Information
+  status         String   @default("active") // active, inactive, terminated, on_leave, suspended, retired
+  type           String   @default("full_time") // full_time, part_time, contract, temporary, intern
+  category       String   @default("staff") // faculty, staff, administration, student_worker, graduate_assistant
+  hireDate       DateTime
+  startDate      DateTime
+  endDate        DateTime?
+  probationEndDate DateTime?
+  title          String
+  
+  // Work Details
+  standardHours  Float    @default(40)
+  flexTime       Boolean  @default(false)
+  remoteWork     Boolean  @default(false)
+  timeZone       String   @default("UTC")
+
+  // Salary Information
+  currentSalary  Decimal  @db.Decimal(12, 2)
+  salaryType     String   @default("salary") // hourly, salary, stipend
+  payFrequency   String   @default("bi_weekly") // weekly, bi_weekly, semi_monthly, monthly
+  currency       String   @default("USD")
+  payGrade       String?
+  payStep        Int?
+
+  // Payroll Information
+  payrollId      String   @unique
+  federalStatus  String   @default("single")
+  federalAllowances Int   @default(0)
+  federalAdditional Decimal @default(0) @db.Decimal(10, 2)
+  stateStatus    String   @default("single")
+  stateAllowances Int     @default(0)
+  stateAdditional Decimal @default(0) @db.Decimal(10, 2)
+  timeTrackingRequired Boolean @default(true)
+  overtimeEligible Boolean @default(true)
+
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  createdBy      String
+  lastModifiedBy String
+
+  // Foreign Keys
+  hrDepartmentId String?
+  supervisorId   String?
+  workLocationId String?
+
+  // Relations
+  hrDepartment   HRDepartment? @relation(fields: [hrDepartmentId], references: [id])
+  supervisor     Employee?   @relation("EmployeeSupervisor", fields: [supervisorId], references: [id])
+  directReports  Employee[]  @relation("EmployeeSupervisor")
+  workLocation   HRWorkLocation? @relation(fields: [workLocationId], references: [id])
+
+  emergencyContacts EmergencyContact[]
+  documents        EmployeeDocument[]
+  lifecycleEvents  EmployeeLifecycleEvent[]
+  notes            EmployeeNote[]
+  directDeposits   DirectDeposit[]
+  garnishments     Garnishment[]
+  paychecks        Paycheck[]
+  benefitEnrollments BenefitEnrollment[]
+  timeEntries      TimeEntry[]
+  leaveRequests    LeaveRequest[]
+  performanceReviews PerformanceReview[]
+  salaryHistory    SalaryHistory[]
+  leaveBalances    LeaveBalance[]
+
+  @@map("employees")
+}
+
+model HRDepartment {
+  id                String   @id @default(cuid())
+  name              String   @unique
+  code              String   @unique
+  parentDepartmentId String?
+  headOfDepartment  String
+  budgetCode        String
+  costCenter        String
+  description       String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  parentDepartment HRDepartment?  @relation("HRDepartmentHierarchy", fields: [parentDepartmentId], references: [id])
+  childDepartments HRDepartment[] @relation("HRDepartmentHierarchy")
+  employees        Employee[]
+
+  @@map("hr_departments")
+}
+
+model HRWorkLocation {
+  id       String @id @default(cuid())
+  name     String
+  building String
+  room     String?
+  street1  String
+  street2  String?
+  city     String
+  state    String
+  zipCode  String
+  country  String @default("US")
+  timezone String @default("UTC")
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  employees Employee[]
+
+  @@map("hr_work_locations")
+}
+
+model EmergencyContact {
+  id            String  @id @default(cuid())
+  name          String
+  relationship  String
+  primaryPhone  String
+  secondaryPhone String?
+  email         String?
+  street1       String
+  street2       String?
+  city          String
+  state         String
+  zipCode       String
+  country       String  @default("US")
+  isPrimary     Boolean @default(false)
+  isActive      Boolean @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("emergency_contacts")
+}
+
+model EmployeeDocument {
+  id             String   @id @default(cuid())
+  type           String   // i9, w4, contract, review, disciplinary, training, other
+  title          String
+  description    String?
+  filePath       String
+  uploadedBy     String
+  uploadedAt     DateTime @default(now())
+  expirationDate DateTime?
+  isConfidential Boolean  @default(false)
+  tags           String[] @default([])
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("employee_documents")
+}
+
+model EmployeeLifecycleEvent {
+  id            String   @id @default(cuid())
+  eventType     String   // hired, promoted, transferred, salary_change, status_change, terminated, retired
+  eventDate     DateTime
+  description   String
+  details       Json?
+  performedBy   String
+  approvedBy    String?
+  effectiveDate DateTime?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("employee_lifecycle_events")
+}
+
+model EmployeeNote {
+  id        String   @id @default(cuid())
+  type      String   // general, disciplinary, performance, medical, confidential
+  content   String
+  createdBy String
+  createdAt DateTime @default(now())
+  isPrivate Boolean  @default(false)
+  expiresAt DateTime?
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("employee_notes")
+}
+
+model SalaryHistory {
+  id             String   @id @default(cuid())
+  previousSalary Decimal  @db.Decimal(12, 2)
+  newSalary      Decimal  @db.Decimal(12, 2)
+  changeType     String   // promotion, merit, adjustment, cost_of_living, demotion
+  effectiveDate  DateTime
+  reason         String
+  approvedBy     String
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("salary_history")
+}
+
+model DirectDeposit {
+  id            String  @id @default(cuid())
+  accountType   String  // checking, savings
+  routingNumber String
+  accountNumber String  // Should be encrypted in production
+  bankName      String
+  percentage    Float?
+  fixedAmount   Decimal? @db.Decimal(10, 2)
+  isPrimary     Boolean @default(false)
+  isActive      Boolean @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("direct_deposits")
+}
+
+model Garnishment {
+  id           String   @id @default(cuid())
+  type         String   // child_support, student_loan, tax_levy, court_order, other
+  description  String
+  amount       Decimal  @db.Decimal(10, 2)
+  percentage   Float?
+  maxAmount    Decimal? @db.Decimal(10, 2)
+  startDate    DateTime
+  endDate      DateTime?
+  isActive     Boolean  @default(true)
+  courtOrder   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("garnishments")
+}
+
+model PayrollRun {
+  id                String   @id @default(cuid())
+  payPeriodStart    DateTime
+  payPeriodEnd      DateTime
+  payDate           DateTime
+  status            String   @default("draft") // draft, pending_approval, approved, processing, completed, failed, cancelled
+  payPeriodType     String   // weekly, bi_weekly, semi_monthly, monthly
+  totalEmployees    Int      @default(0)
+  totalGrossPay     Decimal  @default(0) @db.Decimal(15, 2)
+  totalNetPay       Decimal  @default(0) @db.Decimal(15, 2)
+  totalTaxes        Decimal  @default(0) @db.Decimal(15, 2)
+  totalDeductions   Decimal  @default(0) @db.Decimal(15, 2)
+  totalEmployerCosts Decimal @default(0) @db.Decimal(15, 2)
+  approvedBy        String?
+  approvedAt        DateTime?
+  processedBy       String?
+  processedAt       DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  paychecks Paycheck[]
+
+  @@map("payroll_runs")
+}
+
+model Paycheck {
+  id              String   @id @default(cuid())
+  payPeriodStart  DateTime
+  payPeriodEnd    DateTime
+  payDate         DateTime
+  grossPay        Decimal  @db.Decimal(12, 2)
+  netPay          Decimal  @db.Decimal(12, 2)
+  totalTaxes      Decimal  @db.Decimal(12, 2)
+  totalDeductions Decimal  @db.Decimal(12, 2)
+  paymentMethod   String   @default("direct_deposit") // direct_deposit, check, cash, payroll_card
+  status          String   @default("pending") // pending, approved, paid, voided
+  voidReason      String?
+  checkNumber     String?
+  paystubGenerated Boolean @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId    String
+  payrollRunId  String
+
+  // Relations
+  employee      Employee     @relation(fields: [employeeId], references: [id])
+  payrollRun    PayrollRun   @relation(fields: [payrollRunId], references: [id])
+  earnings      PayrollEarning[]
+  deductions    PayrollDeduction[]
+  taxes         PayrollTax[]
+
+  @@map("paychecks")
+}
+
+model PayrollEarning {
+  id                      String  @id @default(cuid())
+  type                    String  // regular_salary, regular_hourly, overtime, double_time, holiday_pay, vacation_pay, sick_pay, bonus, commission
+  description             String
+  rate                    Decimal @db.Decimal(12, 4)
+  hours                   Float?
+  amount                  Decimal @db.Decimal(12, 2)
+  ytdAmount               Decimal @default(0) @db.Decimal(15, 2)
+  isTaxable               Boolean @default(true)
+  isSubjectToOvertimeLaws Boolean @default(true)
+
+  // Foreign Keys
+  paycheckId String
+
+  // Relations
+  paycheck Paycheck @relation(fields: [paycheckId], references: [id], onDelete: Cascade)
+
+  @@map("payroll_earnings")
+}
+
+model PayrollDeduction {
+  id                   String  @id @default(cuid())
+  type                 String  // federal_tax, state_tax, social_security, medicare, health_insurance, retirement_401k, union_dues, garnishment, other
+  description          String
+  amount               Decimal @db.Decimal(12, 2)
+  ytdAmount            Decimal @default(0) @db.Decimal(15, 2)
+  isPreTax             Boolean @default(false)
+  isEmployeeContribution Boolean @default(true)
+  isEmployerMatch      Boolean @default(false)
+  maxAmount            Decimal? @db.Decimal(12, 2)
+  percentage           Float?
+
+  // Foreign Keys
+  paycheckId String
+
+  // Relations
+  paycheck Paycheck @relation(fields: [paycheckId], references: [id], onDelete: Cascade)
+
+  @@map("payroll_deductions")
+}
+
+model PayrollTax {
+  id                    String  @id @default(cuid())
+  jurisdiction          String  // Federal, State, Local
+  taxType               String  // Income Tax, FICA, SUTA, etc.
+  taxableWages          Decimal @db.Decimal(12, 2)
+  taxRate               Decimal @db.Decimal(8, 6)
+  taxAmount             Decimal @db.Decimal(12, 2)
+  ytdTaxableWages       Decimal @default(0) @db.Decimal(15, 2)
+  ytdTaxAmount          Decimal @default(0) @db.Decimal(15, 2)
+  maxTaxableWages       Decimal? @db.Decimal(15, 2)
+  isEmployeeContribution Boolean @default(true)
+  isEmployerContribution Boolean @default(false)
+
+  // Foreign Keys
+  paycheckId String
+
+  // Relations
+  paycheck Paycheck @relation(fields: [paycheckId], references: [id], onDelete: Cascade)
+
+  @@map("payroll_taxes")
+}
+
+model BenefitProvider {
+  id                String   @id @default(cuid())
+  name              String   @unique
+  contactName       String
+  contactTitle      String
+  contactEmail      String
+  contactPhone      String
+  customerServicePhone String
+  customerServiceEmail String
+  website           String?
+  street1           String
+  street2           String?
+  city              String
+  state             String
+  zipCode           String
+  country           String   @default("US")
+  contractNumber    String
+  effectiveDate     DateTime
+  renewalDate       DateTime
+  terminationDate   DateTime?
+  autoRenewal       Boolean  @default(true)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  benefitPlans BenefitPlan[]
+
+  @@map("benefit_providers")
+}
+
+model BenefitPlan {
+  id              String   @id @default(cuid())
+  name            String
+  description     String
+  type            String   // health, dental, vision, life_insurance, disability_short, disability_long, retirement_401k, hsa, fsa
+  summary         String?
+  benefits        Json?    // Structured benefit details
+  exclusions      String[] @default([])
+  limitations     String[] @default([])
+  waitingPeriodDays Int    @default(0)
+  employerContributionPct Float @default(0)
+  employeeContributionPct Float @default(100)
+  isActive        Boolean  @default(true)
+  effectiveDate   DateTime
+  terminationDate DateTime?
+  planYear        Int
+  enrollmentDeadline DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Foreign Keys
+  providerId String
+
+  // Relations
+  provider     BenefitProvider @relation(fields: [providerId], references: [id])
+  coverageOptions BenefitCoverageOption[]
+  enrollments  BenefitEnrollment[]
+  eligibilityRules BenefitEligibilityRule[]
+  documents    BenefitPlanDocument[]
+
+  @@map("benefit_plans")
+}
+
+model BenefitCoverageOption {
+  id                String  @id @default(cuid())
+  level             String  // employee_only, employee_spouse, employee_children, family
+  employeeCost      Decimal @db.Decimal(10, 2)
+  employerCost      Decimal @db.Decimal(10, 2)
+  totalCost         Decimal @db.Decimal(10, 2)
+  payrollFrequency  String  @default("bi_weekly") // weekly, bi_weekly, semi_monthly, monthly
+  isAvailable       Boolean @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Foreign Keys
+  benefitPlanId String
+
+  // Relations
+  benefitPlan BenefitPlan @relation(fields: [benefitPlanId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_coverage_options")
+}
+
+model BenefitEligibilityRule {
+  id                String   @id @default(cuid())
+  description       String
+  employmentStatus  String[] @default([]) // active, inactive, etc.
+  employmentType    String[] @default([]) // full_time, part_time, etc.
+  minHoursPerWeek   Float?
+  minLengthOfService Int?    // in days
+  departments       String[] @default([])
+  jobClassifications String[] @default([])
+  exceptions        String[] @default([])
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Foreign Keys
+  benefitPlanId String
+
+  // Relations
+  benefitPlan BenefitPlan @relation(fields: [benefitPlanId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_eligibility_rules")
+}
+
+model BenefitPlanDocument {
+  id           String   @id @default(cuid())
+  type         String   // summary_of_benefits, certificate, formulary, provider_directory, claim_form, other
+  name         String
+  filePath     String
+  version      String   @default("1.0")
+  effectiveDate DateTime
+  language     String   @default("en")
+  isRequired   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Foreign Keys
+  benefitPlanId String
+
+  // Relations
+  benefitPlan BenefitPlan @relation(fields: [benefitPlanId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_plan_documents")
+}
+
+model BenefitEnrollment {
+  id             String   @id @default(cuid())
+  coverageLevel  String   // employee_only, employee_spouse, employee_children, family
+  status         String   @default("enrolled") // eligible, enrolled, waived, pending, terminated, cobra
+  effectiveDate  DateTime
+  terminationDate DateTime?
+  employeeCost   Decimal  @db.Decimal(10, 2)
+  employerCost   Decimal  @db.Decimal(10, 2)
+  payrollDeduction Decimal @db.Decimal(10, 2)
+  payrollFrequency String @default("bi_weekly")
+  waiverReason   String?
+  otherCoverageSource String?
+  waiverCredit   Decimal? @db.Decimal(10, 2)
+  enrolledBy     String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId    String
+  benefitPlanId String
+  enrollmentPeriodId String?
+
+  // Relations
+  employee      Employee @relation(fields: [employeeId], references: [id])
+  benefitPlan   BenefitPlan @relation(fields: [benefitPlanId], references: [id])
+  enrollmentPeriod EnrollmentPeriod? @relation(fields: [enrollmentPeriodId], references: [id])
+  dependents    BenefitDependent[]
+  beneficiaries BenefitBeneficiary[]
+  elections     BenefitElection[]
+  documents     BenefitEnrollmentDocument[]
+
+  @@map("benefit_enrollments")
+}
+
+model EnrollmentPeriod {
+  id              String   @id @default(cuid())
+  name            String
+  type            String   // open_enrollment, new_hire, qualifying_event, special_enrollment
+  startDate       DateTime
+  endDate         DateTime
+  effectiveDate   DateTime
+  description     String
+  qualifyingEventType String? // marriage, divorce, birth_adoption, death, loss_other_coverage
+  qualifyingEventDate DateTime?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  enrollments BenefitEnrollment[]
+
+  @@map("enrollment_periods")
+}
+
+model BenefitDependent {
+  id                String   @id @default(cuid())
+  firstName         String
+  lastName          String
+  dateOfBirth       DateTime
+  ssn               String?  // Should be encrypted in production
+  gender            String
+  relationship      String   // spouse, child, domestic_partner, step_child, adopted_child
+  street1           String?
+  street2           String?
+  city              String?
+  state             String?
+  zipCode           String?
+  country           String?  @default("US")
+  isDisabled        Boolean  @default(false)
+  isStudent         Boolean  @default(false)
+  studentEndDate    DateTime?
+  verified          Boolean  @default(false)
+  verificationDate  DateTime?
+  coverageStartDate DateTime
+  coverageEndDate   DateTime?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Foreign Keys
+  enrollmentId String
+
+  // Relations
+  enrollment BenefitEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_dependents")
+}
+
+model BenefitBeneficiary {
+  id           String  @id @default(cuid())
+  name         String
+  relationship String
+  percentage   Float
+  isPrimary    Boolean @default(false)
+  contingent   Boolean @default(false)
+  street1      String
+  street2      String?
+  city         String
+  state        String
+  zipCode      String
+  country      String  @default("US")
+  phone        String?
+  email        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Foreign Keys
+  enrollmentId String
+
+  // Relations
+  enrollment BenefitEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_beneficiaries")
+}
+
+model BenefitElection {
+  id            String   @id @default(cuid())
+  category      String
+  option        String
+  value         String
+  effectiveDate DateTime
+  createdAt     DateTime @default(now())
+
+  // Foreign Keys
+  enrollmentId String
+
+  // Relations
+  enrollment BenefitEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_elections")
+}
+
+model BenefitEnrollmentDocument {
+  id         String   @id @default(cuid())
+  type       String
+  name       String
+  filePath   String
+  uploadedBy String
+  uploadedAt DateTime @default(now())
+
+  // Foreign Keys
+  enrollmentId String
+
+  // Relations
+  enrollment BenefitEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_enrollment_documents")
+}
+
+model TimeEntry {
+  id          String   @id @default(cuid())
+  date        DateTime @db.Date
+  clockIn     DateTime?
+  clockOut    DateTime?
+  breakStart  DateTime?
+  breakEnd    DateTime?
+  totalHours  Float    @default(0)
+  regularHours Float   @default(0)
+  overtimeHours Float  @default(0)
+  doubleTimeHours Float @default(0)
+  status      String   @default("pending") // pending, approved, rejected
+  notes       String?
+  approvedBy  String?
+  approvedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@map("time_entries")
+}
+
+model LeaveType {
+  id                  String   @id @default(cuid())
+  name                String   @unique
+  description         String?
+  isPaid              Boolean  @default(true)
+  maxDaysPerYear      Float?
+  carryOverDays       Float?
+  accrualRate         Float?   // days per pay period
+  waitingPeriodDays   Int      @default(0)
+  requiresApproval    Boolean  @default(true)
+  requiresDocumentation Boolean @default(false)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  leaveRequests LeaveRequest[]
+  leaveBalances LeaveBalance[]
+
+  @@map("leave_types")
+}
+
+model LeaveBalance {
+  id            String   @id @default(cuid())
+  year          Int
+  allocated     Float    @default(0)
+  used          Float    @default(0)
+  remaining     Float    @default(0)
+  carryOver     Float    @default(0)
+  lastUpdated   DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId   String
+  leaveTypeId  String
+
+  // Relations
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  leaveType  LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@map("leave_balances")
+}
+
+model LeaveRequest {
+  id              String   @id @default(cuid())
+  startDate       DateTime @db.Date
+  endDate         DateTime @db.Date
+  totalDays       Float
+  reason          String?
+  status          String   @default("pending") // pending, approved, rejected, cancelled
+  requestedAt     DateTime @default(now())
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  reviewNotes     String?
+  emergencyContact String?
+  workCoverage    String?
+  returnDate      DateTime? @db.Date
+  actualReturnDate DateTime? @db.Date
+  documents       String[] @default([])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId  String
+  leaveTypeId String
+
+  // Relations
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  leaveType  LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@map("leave_requests")
+}
+
+model PerformanceReview {
+  id                String   @id @default(cuid())
+  reviewPeriodStart DateTime @db.Date
+  reviewPeriodEnd   DateTime @db.Date
+  reviewType        String   // annual, probationary, special, 360_degree
+  status            String   @default("pending") // pending, in_progress, completed, cancelled
+  overallRating     String?  // exceeds, meets, below, unsatisfactory
+  goals             Json?    // Previous period goals and achievements
+  newGoals          Json?    // Goals for upcoming period
+  strengths         String?
+  areasForImprovement String?
+  developmentPlan   String?
+  employeeComments  String?
+  supervisorComments String?
+  hrComments        String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  employeeSignedAt  DateTime?
+  supervisorSignedAt DateTime?
+  hrSignedAt        DateTime?
+  nextReviewDate    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Foreign Keys
+  employeeId String
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@map("performance_reviews")
+}

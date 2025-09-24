@@ -1,0 +1,57 @@
+# Development Docker Compose
+# Use this for development with hot-reload capabilities
+
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: ums-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ums_db_dev
+      POSTGRES_USER: ums_user
+      POSTGRES_PASSWORD: ums_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    networks:
+      - ums-dev-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: ums-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_dev_data:/data
+    networks:
+      - ums-dev-network
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: ums-pgadmin-dev
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@university.edu
+      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_dev_data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+    networks:
+      - ums-dev-network
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:
+  pgadmin_dev_data:
+
+networks:
+  ums-dev-network:
+    driver: bridge
